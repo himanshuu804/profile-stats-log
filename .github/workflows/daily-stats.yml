@@ -1,0 +1,44 @@
+name: Daily profile stats log
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # every day at 03:17 UTC (08:47 IST)
+  workflow_dispatch:        # lets you run it manually from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  log-stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch profile stats and make 30 commits
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          USERNAME: himanshuu804
+          COMMITS: 30
+        run: |
+          # Author commits as you (noreply email) so they count on your contribution graph
+          git config user.name "himanshuu804"
+          git config user.email "180111986+himanshuu804@users.noreply.github.com"
+
+          mkdir -p stats
+          user_json=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/users/$USERNAME")
+          repos=$(echo "$user_json" | jq -r '.public_repos')
+          followers=$(echo "$user_json" | jq -r '.followers')
+          following=$(echo "$user_json" | jq -r '.following')
+          stars=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/users/$USERNAME/repos?per_page=100" | jq '[.[].stargazers_count] | add // 0')
+
+          [ -f stats/log.csv ] || echo "timestamp_utc,run,commit,public_repos,followers,following,total_stars" > stats/log.csv
+
+          for i in $(seq 1 "$COMMITS"); do
+            ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            echo "$ts,$GITHUB_RUN_NUMBER,$i,$repos,$followers,$following,$stars" >> stats/log.csv
+            git add stats/log.csv
+            git commit -m "stats: $(date -u +%F) snapshot $i/$COMMITS"
+            sleep 1
+          done
+
+          git push
